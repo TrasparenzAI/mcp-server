@@ -23,7 +23,6 @@ import it.cnr.anac.transparency.mcp_server.dto.RisultatoValidazioneRegola;
 import it.cnr.anac.transparency.mcp_server.services.ResultService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.mcp.annotation.McpProgressToken;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Service;
@@ -92,8 +91,7 @@ public class ResultTool {
             @McpToolParam(
                     description = "page: indice pagina 0-based. Opzionale; se omesso/null viene usata page=0 (prima pagina).",
                     required = false
-            ) Integer page,
-            @McpProgressToken String progressToken) {
+            ) Integer page) {
 
         exchange.loggingNotification(McpSchema.LoggingMessageNotification.builder() // (3)
                 .level(McpSchema.LoggingLevel.DEBUG)
