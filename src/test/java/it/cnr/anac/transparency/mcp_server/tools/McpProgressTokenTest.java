@@ -28,14 +28,21 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Le specifiche MCP ammettono come {@code _meta.progressToken} sia stringhe sia numeri: i tool devono
@@ -48,12 +55,23 @@ class McpProgressTokenTest {
     private static final String PAGINA_VUOTA =
             "{\"content\":[],\"page\":{\"size\":0,\"number\":0,\"totalElements\":0,\"totalPages\":0}}";
 
+    /** Percorso e query delle richieste ricevute dai servizi simulati. */
+    private static final List<String> RICHIESTE_RICEVUTE = new CopyOnWriteArrayList<>();
+
     private static final HttpServer SERVIZI = avviaServizi();
 
     private final HttpClient http = HttpClient.newHttpClient();
 
     @LocalServerPort
     private int port;
+
+    @Autowired
+    private JsonMapper jsonMapper;
+
+    @BeforeEach
+    void azzeraRichieste() {
+        RICHIESTE_RICEVUTE.clear();
+    }
 
     @DynamicPropertySource
     static void urlServizi(DynamicPropertyRegistry registry) {
@@ -70,13 +88,14 @@ class McpProgressTokenTest {
 
     @ParameterizedTest(name = "{0} con progressToken {2}")
     @CsvSource(delimiter = '|', value = {
-        "totale-regole                          | {\"root_rule_name\":\"AT\"} | 42",
-        "totale-regole                          | {\"root_rule_name\":\"AT\"} | \"token-stringa\"",
-        "albero-regole                          | {}                         | 42",
-        "elenco-delle-pubbliche-amministrazioni | {\"comune\":\"Pisa\"}       | 42",
-        "ultimi-risultati-controllo-trasparenza | {\"codiceIpa\":\"c_a000\"}  | 42",
+        "totale-regole                          | {\"root_rule_name\":\"AT\"} | 42                | /rule/v1/rules/AT/count                     | 5",
+        "totale-regole                          | {\"root_rule_name\":\"AT\"} | \"token-stringa\" | /rule/v1/rules/AT/count                     | 5",
+        "albero-regole                          | {}                         | 42                | /rule/v1/rules                              | {}",
+        "elenco-delle-pubbliche-amministrazioni | {\"comune\":\"Pisa\"}       | 42                | /public-sites/v1/companies?                 | \"content\":[]",
+        "ultimi-risultati-controllo-trasparenza | {\"codiceIpa\":\"c_a000\"}  | 42                | /result/v1/results/codiceipa?codiceIpa=c_a000 | \"contenuto\":[]",
     })
-    void toolAccettaProgressToken(String tool, String argomenti, String progressToken) throws Exception {
+    void toolAccettaProgressToken(String tool, String argomenti, String progressToken,
+            String richiestaAttesa, String risultatoAtteso) throws Exception {
         HttpResponse<String> init = mcp("""
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
                 "capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""", null);
@@ -88,7 +107,27 @@ class McpProgressTokenTest {
                 + "\"_meta\":{\"progressToken\":" + progressToken + "}}}", sessionId);
 
         assertThat(call.statusCode()).isEqualTo(200);
-        assertThat(call.body()).contains("\"isError\":false").doesNotContain("argument type mismatch");
+        JsonNode result = rispostaJsonRpc(call.body(), 2).get("result");
+        assertThat(result).as("risposta JSON-RPC: %s", call.body()).isNotNull();
+        assertThat(result.path("isError").asBoolean(false)).as("errore del tool: %s", result).isFalse();
+        // il tool ha davvero chiamato il servizio a valle con i parametri ricevuti e ne restituisce il risultato
+        assertThat(RICHIESTE_RICEVUTE).anyMatch(richiesta -> richiesta.startsWith(richiestaAttesa));
+        if (tool.equals("elenco-delle-pubbliche-amministrazioni")) {
+            assertThat(RICHIESTE_RICEVUTE).anyMatch(richiesta -> richiesta.contains("comune=Pisa"));
+        }
+        assertThat(result.get("content").get(0).get("text").asString()).contains(risultatoAtteso);
+    }
+
+    /** Estrae il messaggio JSON-RPC con l'id indicato, inviato come JSON semplice o come eventi SSE. */
+    private JsonNode rispostaJsonRpc(String body, int id) {
+        List<String> messaggi = body.lines().anyMatch(l -> l.startsWith("data:"))
+                ? body.lines().filter(l -> l.startsWith("data:")).map(l -> l.substring("data:".length())).toList()
+                : List.of(body);
+        return messaggi.stream()
+                .map(jsonMapper::readTree)
+                .filter(messaggio -> messaggio.path("id").asInt(-1) == id)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Nessuna risposta JSON-RPC con id " + id + ": " + body));
     }
 
     private HttpResponse<String> mcp(String body, String sessionId) throws Exception {
@@ -96,6 +135,7 @@ class McpProgressTokenTest {
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
                 .header("Authorization", "Bearer " + TestJwtDecoderConfig.TOKEN_VALIDO)
+                .timeout(Duration.ofSeconds(30))
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (sessionId != null) {
             request.header("Mcp-Session-Id", sessionId);
@@ -118,6 +158,7 @@ class McpProgressTokenTest {
     }
 
     private static void rispondi(HttpExchange exchange, String json) throws IOException {
+        RICHIESTE_RICEVUTE.add(exchange.getRequestURI().toString());
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
         exchange.sendResponseHeaders(200, body.length);
