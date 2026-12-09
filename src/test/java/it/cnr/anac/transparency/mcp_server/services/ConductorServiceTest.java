@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Scelta dell'ultimo workflow, anche con workflow non conclusi (endTime assente o 0). */
+/** Scelta dell'ultimo workflow COMPLETED, anche con workflow in corso (endTime assente o 0), falliti o interrotti. */
 class ConductorServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -42,41 +42,54 @@ class ConductorServiceTest {
     }
 
     @Test
-    void workflowNonConclusoNonFaFallireLaSceltaETornaQuelloConcluso() {
+    void workflowNonConclusoNonFaFallireLaSceltaETornaQuelloCompletato() {
         when(client.getWorkflow("c_a000")).thenReturn(workflows("""
-                [{"workflowId":"concluso","createTime":1761148800318,"endTime":1761252944000},
-                 {"workflowId":"in-corso","createTime":1761300000000,"endTime":0}]"""));
+                [{"workflowId":"completato","status":"COMPLETED","createTime":1761148800318,"endTime":1761252944000},
+                 {"workflowId":"in-corso","status":"RUNNING","createTime":1761300000000,"endTime":0}]"""));
 
-        assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("concluso");
+        assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("completato");
     }
 
     @Test
-    void traIConclusiVinceLaDataDiFinePiuRecente() {
+    void traICompletatiVinceLaDataDiFinePiuRecente() {
         when(client.getWorkflow("c_a000")).thenReturn(workflows("""
-                [{"workflowId":"vecchio","createTime":1761000000000,"endTime":1761100000000},
-                 {"workflowId":"in-corso","createTime":1761300000000},
-                 {"workflowId":"recente","createTime":1761148800318,"endTime":1761252944000}]"""));
+                [{"workflowId":"vecchio","status":"COMPLETED","createTime":1761000000000,"endTime":1761100000000},
+                 {"workflowId":"in-corso","status":"RUNNING","createTime":1761300000000},
+                 {"workflowId":"recente","status":"COMPLETED","createTime":1761148800318,"endTime":1761252944000}]"""));
 
         assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("recente");
     }
 
     @Test
-    void senzaWorkflowConclusiVinceIlPiuRecentePerCreazione() {
+    void workflowFallitiOInterrottiNonContanoAncheSeFinitiDopo() {
         when(client.getWorkflow("c_a000")).thenReturn(workflows("""
-                [{"workflowId":"primo","createTime":1761000000000,"endTime":0},
-                 {"workflowId":"secondo","createTime":1761300000000,"endTime":0}]"""));
+                [{"workflowId":"completato","status":"COMPLETED","createTime":1761000000000,"endTime":1761100000000},
+                 {"workflowId":"interrotto","status":"TERMINATED","createTime":1761200000000,"endTime":1761300000000},
+                 {"workflowId":"fallito","status":"FAILED","createTime":1761250000000,"endTime":1761350000000},
+                 {"workflowId":"rilanciato","status":"RUNNING","createTime":1761260000000,"endTime":1761360000000}]"""));
 
-        assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("secondo");
+        assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("completato");
     }
 
     @Test
-    void senzaWorkflowDellEnteUsaQuelliDelCrawler() {
-        when(client.getWorkflow("c_a000")).thenReturn(List.of());
+    void senzaCompletatiDellEnteUsaQuelliDelCrawler() {
+        when(client.getWorkflow("c_a000")).thenReturn(workflows("""
+                [{"workflowId":"fallito","status":"FAILED","createTime":1761300000000,"endTime":1761350000000},
+                 null]"""));
         when(client.getWorkflowCrawlerAmministrazioneTrasparente()).thenReturn(workflows("""
-                [{"workflowId":"in-corso","createTime":1761300000000,"endTime":0},
-                 {"workflowId":"crawler","createTime":1761148800318,"endTime":1761252944000}]"""));
+                [{"workflowId":"in-corso","status":"RUNNING","createTime":1761300000000,"endTime":0},
+                 {"workflowId":"crawler","status":"COMPLETED","createTime":1761148800318,"endTime":1761252944000}]"""));
 
         assertThat(service.getLastWorkflow("c_a000")).map(WorkflowDto::workflowId).contains("crawler");
+    }
+
+    @Test
+    void senzaCompletatiRestituisceVuoto() {
+        when(client.getWorkflow("c_a000")).thenReturn(null);
+        when(client.getWorkflowCrawlerAmministrazioneTrasparente()).thenReturn(workflows("""
+                [{"workflowId":"in-corso","status":"RUNNING","createTime":1761300000000,"endTime":0}]"""));
+
+        assertThat(service.getLastWorkflow("c_a000")).isEqualTo(Optional.empty());
     }
 
     @Test
