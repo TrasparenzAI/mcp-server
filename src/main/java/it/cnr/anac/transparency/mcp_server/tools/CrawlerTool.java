@@ -57,7 +57,8 @@ public class CrawlerTool {
                     eseguendo JavaScript e attendendo il rendering completo del DOM. \
                     Usare per pagine dinamiche, Single Page Application o pagine con redirect lato client.
                     Se omesso o null, viene usata la modalità 'htmlSource'.
-                    """
+                    """,
+                    required = false
             ) CrawlingMode crawlingMode,
 
             @McpToolParam(

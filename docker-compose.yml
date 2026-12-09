@@ -13,6 +13,9 @@ services:
     #- server.servlet.context-path=/mcp-server
     # Configurazione Autenticazione OAuth2 come Resource Server
     - spring.security.oauth2.resourceserver.jwt.issuer-uri=https://dica33.ba.cnr.it/keycloak/realms/trasparenzai
+    # Protezione DNS rebinding sull'endpoint MCP: origini browser e host ammessi (separati da virgola)
+    #- mcp.security.allowed-origins=https://app.example.it
+    #- mcp.security.allowed-hosts=mcp.example.it
     # Base URL del servizio Public Sites (override con env/profili se necessario)
     #- public-sites.base-url=https://dica33.ba.cnr.it/public-sites-service
     #- public-sites.company-search-max-results=100
