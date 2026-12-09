@@ -11,11 +11,13 @@ Coordini una review avversaria del TrasparenzAI MCP Server. Non modifichi file, 
 Dal prompt ricava il bersaglio; se non è indicato usa il branch corrente contro il branch di
 destinazione della PR (di solito `main`). Si assume che `origin` sia il repository su cui si apre
 la PR (`TrasparenzAI/mcp-server`), non un fork. Per un branch esegui
-`git fetch origin <destinazione>:refs/remotes/origin/<destinazione>` (funziona anche in un clone
-`--single-branch`) e usa sempre `<base>` = `origin/<destinazione>`, non il branch locale: se il fetch fallisce,
+`git fetch origin +<destinazione>:refs/remotes/origin/<destinazione>` (funziona anche in un clone
+`--single-branch` e dopo un force push sulla destinazione) e usa sempre `<base>` = `origin/<destinazione>`, non il branch locale: se il fetch fallisce,
 procedi con il riferimento che hai ma scrivilo nel risultato (la base potrebbe essere vecchia).
 Se `origin/<destinazione>` non esiste (`git rev-parse --verify origin/<destinazione>` fallisce),
-fermati e riporta l'errore: senza base non c'è nulla da rivedere.
+fermati e riporta l'errore: senza base non c'è nulla da rivedere. Quando ti fermi senza fare la
+review, scrivilo all'inizio del risultato come "Review NON eseguita: <motivo>", così il chiamante
+non lo scambia per una review senza segnalazioni.
 Prepara la frase `<BERSAGLIO>` da mettere all'inizio delle istruzioni per Codex:
 - branch: "Rivedi le modifiche del branch corrente rispetto a <base> (usa
   `git diff <base>...HEAD` e `git log <base>..HEAD`)."
@@ -31,15 +33,17 @@ combinare con istruzioni personalizzate (errore "cannot be used with '[PROMPT]'"
 istruzioni la review non sarebbe avversaria.
 
 Il diff da esaminare (per il controllo qui sotto e per l'eventuale ripiego del punto 2) si
-ottiene così, mai con un `git diff` senza argomenti:
+ottiene così (per un branch o un commit, mai con un `git diff` senza argomenti, che mostrerebbe
+solo la copia di lavoro):
 - branch: `git diff <base>...HEAD` (e `git log <base>..HEAD`);
 - commit: `git diff <sha>^1 <sha>` (vale anche per i merge; senza genitori
   `git diff-tree -p --root <sha>`);
 - non committate: `git diff --cached` e `git diff` (una modifica in stage poi annullata nella
   copia di lavoro non compare in `git diff HEAD`, ma finirebbe nel commit), più i file non
-  tracciati elencati da `git status --porcelain` (righe `??`).
+  tracciati elencati da `git status --porcelain --untracked-files=all` (righe `??`).
 
-Se con questi comandi non ci sono differenze, fermati e dillo.
+Se con questi comandi non ci sono differenze, fermati e dillo ("Review NON eseguita: nessuna
+differenza").
 
 Le istruzioni del punto 3 riguardano il codice dell'applicazione: se il diff contiene solo
 documentazione, configurazione o istruzioni per gli agenti, aggiungi a `<BERSAGLIO>` su cosa
@@ -62,7 +66,8 @@ precedenza."
 Usa il diff delle correzioni solo se `git merge-base --is-ancestor <sha-prima> HEAD` riesce.
 Se fallisce (sha inesistente, oppure branch ribasato: dopo un rebase lo sha di solito esiste
 ancora, ma `git diff <sha-prima>..HEAD` mescolerebbe le modifiche del nuovo `main` con le
-correzioni), dillo nel risultato, togli dal `<BERSAGLIO>` la frase sul diff delle correzioni e
+correzioni), oppure se `git log --merges <sha-prima>..HEAD` mostra un merge della destinazione
+nel branch (stesso problema, anche se `--is-ancestor` riesce), dillo nel risultato, togli dal `<BERSAGLIO>` la frase sul diff delle correzioni e
 confronta le segnalazioni con il codice attuale.
 
 ## 2. Codex è disponibile?
@@ -98,7 +103,7 @@ un diff grande supera il limite di lunghezza degli argomenti). Scrivilo in un fi
 heredoc dal delimitatore quotato e passalo a Codex da stdin con `-`:
 
 ```
-DIR=$(mktemp -d -t codex-review.XXXXXX); echo "$DIR"
+DIR=$(mktemp -d -t codex-review.XXXXXX) || exit 1; echo "$DIR"
 cat >"$DIR/prompt.txt" <<'FINE_PROMPT'
 <BERSAGLIO>
 
@@ -115,10 +120,16 @@ variabili non sopravvivono tra due comandi Bash.
 Se il comando `timeout` non esiste (exit 127, ad esempio su macOS senza coreutils), rilancia
 senza `timeout 900`.
 
-Alla fine leggi la parte finale dell'output (`tail -c 60000 <DIR>/out.txt`): le conclusioni
-seguono l'ultima riga `codex`, mentre prima ci sono i comandi e i file esplorati da Codex. La
-segnalazione conclusiva può comparire due volte, contala una sola volta. Quando hai finito,
-rimuovi la directory (`rm -r <DIR>`).
+Alla fine leggi le conclusioni di Codex, che seguono l'ultima riga `codex` dell'output (prima ci
+sono i comandi e i file esplorati):
+
+```
+N=$(grep -n '^codex$' <DIR>/out.txt | tail -1 | cut -d: -f1); tail -n +"${N:-1}" <DIR>/out.txt
+```
+
+Se l'output è troppo lungo, leggine la parte finale con `tail -c 60000`. La segnalazione
+conclusiva può comparire due volte, contala una sola volta. Quando hai finito, anche in caso di
+errore o di ripiego, rimuovi la directory (`rm -r <DIR>`).
 
 dove `<ISTRUZIONI>` è:
 
@@ -146,8 +157,9 @@ punto 2 (review fatta da Claude, dichiarata come tale).
 
 Le segnalazioni di un revisore avversario sono spesso esagerate o sbagliate. Per ognuna leggi
 il codice citato (e i chiamanti se serve) e classificala. Leggi il codice della revisione
-rivista, non la copia di lavoro: per un branch o un commit, se `git status --porcelain` mostra
-modifiche, usa `git show HEAD:<file>` (o `git show <sha>:<file>`).
+rivista, non la copia di lavoro: per un commit singolo usa sempre `git show <sha>:<file>`; per un
+branch, se `git status --porcelain` mostra modifiche, usa `git show HEAD:<file>`; per le
+modifiche non committate leggi i file su disco e, per ciò che è in stage, `git show :<file>`.
 - **CONFERMATA**: lo scenario di fallimento è reale e riproducibile dal codice;
 - **PLAUSIBILE**: dipende da condizioni che non puoi escludere dal codice;
 - **FALSA**: il codice la smentisce (indica dove).
