@@ -23,6 +23,8 @@ import lombok.val;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @RequiredArgsConstructor
@@ -31,16 +33,31 @@ public class ConductorService {
 
     private final ConductorClient conductorClient;
 
+    /**
+     * Ordine per scegliere l'ultimo workflow: per data di fine, con i workflow non conclusi
+     * (data di fine assente) prima di quelli conclusi; a parità, per data di creazione.
+     */
+    static final Comparator<WorkflowDto> ORDINE_WORKFLOW = Comparator
+            .comparing(WorkflowDto::endTime, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(WorkflowDto::createTime, Comparator.nullsFirst(Comparator.naturalOrder()));
+
+    /**
+     * Ultimo workflow concluso dell'ente (quello con la data di fine più recente), o in mancanza
+     * l'ultimo workflow complessivo del crawler. Se nessun workflow è concluso restituisce il più
+     * recente per data di creazione.
+     */
     public Optional<WorkflowDto> getLastWorkflow(String codiceIpa) {
         val specificWorkflow = conductorClient.getWorkflow(codiceIpa);
         if (specificWorkflow != null && !specificWorkflow.isEmpty()) {
-            return specificWorkflow.stream()
-                    .max(Comparator.comparing(WorkflowDto::endTime));
+            return ultimo(specificWorkflow);
         }
-        else {
-            val fullWorkflow = conductorClient.getWorkflowCrawlerAmministrazioneTrasparente();
-            return fullWorkflow.stream()
-                    .max(Comparator.comparing(WorkflowDto::endTime));
+        return ultimo(conductorClient.getWorkflowCrawlerAmministrazioneTrasparente());
+    }
+
+    private static Optional<WorkflowDto> ultimo(List<WorkflowDto> workflows) {
+        if (workflows == null) {
+            return Optional.empty();
         }
+        return workflows.stream().filter(Objects::nonNull).max(ORDINE_WORKFLOW);
     }
 }
