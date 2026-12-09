@@ -29,17 +29,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Verifica l'endpoint MCP avviato su una porta casuale: protezione dal DNS rebinding sull'header
- * Origin, schema degli input dei tool e serializzazione JSON degli endpoint REST.
+ * Verifica l'endpoint MCP avviato su una porta casuale: autenticazione con token JWT e discovery
+ * OAuth, protezione dal DNS rebinding sull'header Origin, schema degli input dei tool e
+ * serializzazione JSON degli endpoint REST.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "mcp.security.allowed-origins=https://ammessa.example.it")
+@Import(TestJwtDecoderConfig.class)
 class McpEndpointIntegrationTest {
+
+    private static final String ISSUER = "https://dica33.ba.cnr.it/keycloak/realms/trasparenzai";
 
     private static final String INITIALIZE = """
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
@@ -52,6 +57,47 @@ class McpEndpointIntegrationTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Test
+    void richiestaSenzaTokenRifiutataConIndicazioneDeiMetadatiOAuth() throws Exception {
+        HttpResponse<String> response = post(INITIALIZE, null, null, null);
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(header -> assertThat(header)
+                .startsWith("Bearer")
+                .contains("resource_metadata=\"http://localhost:" + port + "/.well-known/oauth-protected-resource\""));
+        assertThat(response.body()).doesNotContain("serverInfo");
+    }
+
+    @Test
+    void richiestaConTokenNonValidoRifiutata() throws Exception {
+        HttpResponse<String> response = post(INITIALIZE, null, null, "token-falso");
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(header ->
+                assertThat(header).contains("error=\"invalid_token\""));
+    }
+
+    @Test
+    void endpointRestRichiedonoIlToken() throws Exception {
+        assertThat(get("/conductor/workflows/default", null).statusCode()).isEqualTo(401);
+        assertThat(get("/results/c_a000/last", null).statusCode()).isEqualTo(401);
+        assertThat(get("/v1/results/codiceipa", null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void healthEInfoPubblici() throws Exception {
+        assertThat(get("/actuator/health", null).statusCode()).isEqualTo(200);
+        assertThat(get("/actuator/info", null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void metadatiDellaRisorsaProtettaPubblici() throws Exception {
+        HttpResponse<String> response = get("/.well-known/oauth-protected-resource", null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode metadata = jsonMapper.readTree(response.body());
+        assertThat(metadata.get("resource").asString()).isEqualTo("http://localhost:" + port);
+        assertThat(metadata.get("authorization_servers").get(0).asString()).isEqualTo(ISSUER);
+        assertThat(metadata.get("tls_client_certificate_bound_access_tokens").asBoolean()).isFalse();
+    }
 
     @Test
     void richiestaSenzaOriginAmmessa() throws Exception {
@@ -105,6 +151,10 @@ class McpEndpointIntegrationTest {
     }
 
     private HttpResponse<String> post(String body, String origin, String sessionId) throws Exception {
+        return post(body, origin, sessionId, TestJwtDecoderConfig.TOKEN_VALIDO);
+    }
+
+    private HttpResponse<String> post(String body, String origin, String sessionId, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
@@ -114,6 +164,17 @@ class McpEndpointIntegrationTest {
         }
         if (sessionId != null) {
             request.header("Mcp-Session-Id", sessionId);
+        }
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
         }
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
