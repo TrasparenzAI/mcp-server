@@ -24,7 +24,6 @@ import it.cnr.anac.transparency.mcp_server.dto.CompanyDto;
 import it.cnr.anac.transparency.mcp_server.dto.PageResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.mcp.annotation.McpProgressToken;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.beans.factory.annotation.Value;
@@ -59,8 +58,7 @@ public class PublicSiteTool {
             @McpToolParam(description = "id ipa from", required = false) Long idIpaFrom,
             @McpToolParam(description = "senza indirizzo", required = false) Boolean withoutAddress,
             @McpToolParam(description = "regione", required = false) String regione,
-            @McpToolParam(description = "page - la pagina di risultati da ottenere", required = false) Integer page,
-            @McpProgressToken String progressToken) {
+            @McpToolParam(description = "page - la pagina di risultati da ottenere", required = false) Integer page) {
 
         exchange.loggingNotification(McpSchema.LoggingMessageNotification.builder() // (3)
                 .level(McpSchema.LoggingLevel.DEBUG)
