@@ -15,5 +15,6 @@ rispetto al branch di destinazione della PR (di solito `main`).
   restano segnalazioni CONFERMATE, fermati e chiedi all'utente come procedere.
 - Lo stesso vale quando correggi, su una PR già aperta, segnalazioni di una review avversaria.
 - Riporta all'utente l'esito: chi ha fatto la review (Codex, oppure Claude come ripiego perché
-  Codex non è installato, non è autenticato o è andato in timeout) e le segnalazioni rimaste.
+  Codex non è installato, non è autenticato, è andato in timeout o è uscito con un errore) e le
+  segnalazioni rimaste.
 - Se l'utente chiede esplicitamente di aprire la PR senza review, rispetta la richiesta.
