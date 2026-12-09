@@ -32,9 +32,8 @@ services:
     #  - "traefik.http.routers.mcp-server.entrypoints=websecure"
     #  - "traefik.http.routers.mcp-server.rule=Host(`dica33.ba.cnr.it`) && PathPrefix(`/mcp-server`)"
     #  - "traefik.http.routers.mcp-server.tls.certresolver=myresolver"
-    #  - "traefik.http.routers.mcp-server.middlewares=cors-mcp-server"
-    #  - "traefik.http.middlewares.cors-mcp-server.headers.accessControlAllowOriginListRegex=(.*?)"
-    #  - "traefik.http.middlewares.cors-mcp-server.headers.accesscontrolallowheaders=*"
+    # Nessun middleware CORS: i client MCP lato server non ne hanno bisogno e l'applicazione
+    # rifiuta le richieste con header Origin non elencato in mcp.security.allowed-origins.
     #networks:
     #  - traefik_default
 
