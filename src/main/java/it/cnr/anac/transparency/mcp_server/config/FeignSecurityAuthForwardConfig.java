@@ -39,8 +39,10 @@ public class FeignSecurityAuthForwardConfig {
     public RequestInterceptor securityContextAuthForwardingInterceptor() {
         return template -> {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            // JwtAuthenticationToken e BearerTokenAuthentication: solo token validati dal resource server
+            // JwtAuthenticationToken e BearerTokenAuthentication: solo token validati dal resource server,
+            // che li marca come autenticati
             if (authentication instanceof AbstractOAuth2TokenAuthenticationToken<?> tokenAuthentication
+                    && tokenAuthentication.isAuthenticated()
                     && StringUtils.hasText(tokenAuthentication.getToken().getTokenValue())) {
                 template.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAuthentication.getToken().getTokenValue());
             }

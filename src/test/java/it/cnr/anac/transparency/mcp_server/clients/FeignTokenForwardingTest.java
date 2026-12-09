@@ -18,11 +18,15 @@ package it.cnr.anac.transparency.mcp_server.clients;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import it.cnr.anac.transparency.mcp_server.dto.CrawlerRequest;
-import it.cnr.anac.transparency.mcp_server.dto.CrawlingMode;
+import it.cnr.anac.transparency.mcp_server.TestJwtDecoderConfig;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
@@ -34,6 +38,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -41,40 +47,38 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Il token Bearer della richiesta in ingresso va inoltrato ai servizi a valle che lo usano, ma non
- * al crawler, che non lo richiede ed è raggiunto in HTTP.
+ * Il token Bearer validato della richiesta in ingresso va inoltrato ai servizi a valle che lo usano,
+ * ma non al crawler, che non lo richiede ed è raggiunto in HTTP. Le richieste passano dal filtro JWT
+ * reale (con il decoder di prova) e dal trasporto MCP, sullo stesso percorso usato in esercizio.
  */
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestJwtDecoderConfig.class)
 class FeignTokenForwardingTest {
 
-    private static final String TOKEN = "token-utente";
+    private static final String BEARER = "Bearer " + TestJwtDecoderConfig.TOKEN_VALIDO;
 
+    /** Header Authorization ricevuto per ogni servizio simulato, se la richiesta è arrivata. */
     private static final Map<String, Optional<String>> AUTHORIZATION_RICEVUTA = new ConcurrentHashMap<>();
 
-    private static final HttpServer SERVER = avviaServer();
+    private static final HttpServer SERVIZI = avviaServizi();
 
-    @Autowired
-    private CrawlerClient crawlerClient;
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @LocalServerPort
+    private int port;
 
     @Autowired
     private ConductorClient conductorClient;
 
     @DynamicPropertySource
     static void urlServizi(DynamicPropertyRegistry registry) {
-        String baseUrl = "http://localhost:" + SERVER.getAddress().getPort();
+        String baseUrl = "http://localhost:" + SERVIZI.getAddress().getPort();
         registry.add("crawler.base-url", () -> baseUrl + "/crawler");
         registry.add("conductor.base-url", () -> baseUrl + "/conductor");
     }
 
     @BeforeEach
-    void autenticaUtente() {
-        Jwt jwt = Jwt.withTokenValue(TOKEN)
-                .header("alg", "none")
-                .subject("utente-test")
-                .issuedAt(Instant.now())
-                .expiresAt(Instant.now().plusSeconds(300))
-                .build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    void azzeraRichieste() {
         AUTHORIZATION_RICEVUTA.clear();
     }
 
@@ -84,23 +88,71 @@ class FeignTokenForwardingTest {
     }
 
     @AfterAll
-    static void fermaServer() {
-        SERVER.stop(0);
+    static void fermaServizi() {
+        SERVIZI.stop(0);
     }
 
     @Test
-    void tokenInoltratoAConductor() {
-        conductorClient.getWorkflow("c_a000");
-        assertThat(AUTHORIZATION_RICEVUTA.get("/conductor")).contains("Bearer " + TOKEN);
+    void tokenValidatoInoltratoAConductorDaEndpointRest() throws Exception {
+        HttpResponse<String> response = http.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/conductor/workflows/default"))
+                        .header("Authorization", BEARER)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(AUTHORIZATION_RICEVUTA.get("/conductor")).contains(BEARER);
     }
 
     @Test
-    void tokenNonInoltratoAlCrawler() {
-        crawlerClient.fetchURL(CrawlerRequest.of(CrawlingMode.httpStream, "https://www.example.it"));
+    void tokenNonInoltratoAlCrawlerDalToolMcp() throws Exception {
+        HttpResponse<String> init = mcp("""
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+                "capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""", null);
+        String sessionId = init.headers().firstValue("Mcp-Session-Id").orElseThrow();
+        mcp("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", sessionId);
+
+        HttpResponse<String> call = mcp("""
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fetchUrl",
+                "arguments":{"url":"https://www.example.it","crawlingMode":"httpStream"}}}""", sessionId);
+
+        assertThat(call.statusCode()).isEqualTo(200);
+        assertThat(call.body()).contains("\"isError\":false");
+        assertThat(AUTHORIZATION_RICEVUTA).containsKey("/crawler");
         assertThat(AUTHORIZATION_RICEVUTA.get("/crawler")).isEmpty();
     }
 
-    private static HttpServer avviaServer() {
+    @Test
+    void autenticazioneNonValidataNonInoltrata() {
+        Jwt jwt = Jwt.withTokenValue("token-non-validato")
+                .header("alg", "none")
+                .subject("utente-test")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300))
+                .build();
+        // Il costruttore senza authorities crea un'autenticazione non marcata come autenticata
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+        conductorClient.getWorkflow("c_a000");
+
+        assertThat(AUTHORIZATION_RICEVUTA).containsKey("/conductor");
+        assertThat(AUTHORIZATION_RICEVUTA.get("/conductor")).isEmpty();
+    }
+
+    private HttpResponse<String> mcp(String body, String sessionId) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("Authorization", BEARER)
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (sessionId != null) {
+            request.header("Mcp-Session-Id", sessionId);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpServer avviaServizi() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/crawler", exchange -> rispondi(exchange, "/crawler", "{\"content\":\"ok\"}"));
@@ -112,8 +164,7 @@ class FeignTokenForwardingTest {
         }
     }
 
-    private static void rispondi(com.sun.net.httpserver.HttpExchange exchange, String servizio, String json)
-            throws IOException {
+    private static void rispondi(HttpExchange exchange, String servizio, String json) throws IOException {
         AUTHORIZATION_RICEVUTA.put(servizio,
                 Optional.ofNullable(exchange.getRequestHeaders().getFirst("Authorization")));
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
