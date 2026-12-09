@@ -16,6 +16,7 @@
  */
 package it.cnr.anac.transparency.mcp_server.clients;
 
+import it.cnr.anac.transparency.mcp_server.config.FeignSecurityAuthForwardConfig;
 import it.cnr.anac.transparency.mcp_server.dto.RuleServiceDto;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +26,8 @@ import java.util.Map;
 
 @FeignClient(
         name = "ruleServiceClient",
-        url = "${rule.base-url:https://monitorai.ba.cnr.it/rule-service}"
+        url = "${rule.base-url:https://monitorai.ba.cnr.it/rule-service}",
+        configuration = FeignSecurityAuthForwardConfig.class
 )
 public interface RuleServiceClient {
 

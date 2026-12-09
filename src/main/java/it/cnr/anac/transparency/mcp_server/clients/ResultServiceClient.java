@@ -16,6 +16,7 @@
  */
 package it.cnr.anac.transparency.mcp_server.clients;
 
+import it.cnr.anac.transparency.mcp_server.config.FeignSecurityAuthForwardConfig;
 import it.cnr.anac.transparency.mcp_server.dto.*;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +28,8 @@ import java.util.Map;
 
 @FeignClient(
         name = "resultServiceClient",
-        url = "${result-service.base-url:https://dica33.ba.cnr.it/result-service}"
+        url = "${result-service.base-url:https://dica33.ba.cnr.it/result-service}",
+        configuration = FeignSecurityAuthForwardConfig.class
 )
 public interface ResultServiceClient {
 
