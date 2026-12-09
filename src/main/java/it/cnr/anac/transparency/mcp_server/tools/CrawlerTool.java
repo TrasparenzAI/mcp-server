@@ -22,8 +22,8 @@ import it.cnr.anac.transparency.mcp_server.dto.CrawlerResponse;
 import it.cnr.anac.transparency.mcp_server.dto.CrawlingMode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springaicommunity.mcp.annotation.McpTool;
-import org.springaicommunity.mcp.annotation.McpToolParam;
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -57,7 +57,8 @@ public class CrawlerTool {
                     eseguendo JavaScript e attendendo il rendering completo del DOM. \
                     Usare per pagine dinamiche, Single Page Application o pagine con redirect lato client.
                     Se omesso o null, viene usata la modalità 'htmlSource'.
-                    """
+                    """,
+                    required = false
             ) CrawlingMode crawlingMode,
 
             @McpToolParam(

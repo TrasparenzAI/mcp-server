@@ -16,18 +16,17 @@ package it.cnr.anac.transparency.mcp_server.dto;
  *     You should have received a copy of the GNU Affero General Public License
  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import java.io.IOException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset; // Importante!
 
-public class TimestampToLocalDateTimeDeserializer extends JsonDeserializer<LocalDateTime> {
+public class TimestampToLocalDateTimeDeserializer extends ValueDeserializer<LocalDateTime> {
 
     @Override
-    public LocalDateTime deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+    public LocalDateTime deserialize(JsonParser p, DeserializationContext ctxt) {
         long timestamp = p.getValueAsLong();
         if (timestamp > 0) {
             // Converte il timestamp (Instant) in LocalDateTime
