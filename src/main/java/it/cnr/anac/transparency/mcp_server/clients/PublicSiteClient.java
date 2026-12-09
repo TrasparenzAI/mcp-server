@@ -16,6 +16,7 @@
  */
 package it.cnr.anac.transparency.mcp_server.clients;
 
+import it.cnr.anac.transparency.mcp_server.config.FeignSecurityAuthForwardConfig;
 import it.cnr.anac.transparency.mcp_server.dto.CompanyDto;
 import it.cnr.anac.transparency.mcp_server.dto.PageResponse;
 import it.cnr.anac.transparency.mcp_server.dto.CompanyAddressDto;
@@ -30,7 +31,8 @@ import java.util.Map;
 
 @FeignClient(
         name = "publicSitesClient",
-        url = "${public-sites.base-url:https://dica33.ba.cnr.it/public-sites-service}"
+        url = "${public-sites.base-url:https://dica33.ba.cnr.it/public-sites-service}",
+        configuration = FeignSecurityAuthForwardConfig.class
 )
 public interface PublicSiteClient {
 

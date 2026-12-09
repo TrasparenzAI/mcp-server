@@ -16,6 +16,7 @@
  */
 package it.cnr.anac.transparency.mcp_server.clients;
 
+import it.cnr.anac.transparency.mcp_server.config.FeignSecurityAuthForwardConfig;
 import it.cnr.anac.transparency.mcp_server.dto.WorkflowDto;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +27,8 @@ import java.util.List;
 
 @FeignClient(
         name = "conductorClient",
-        url = "${conductor.base-url:https://monitorai.ba.cnr.it/conductor-server}"
+        url = "${conductor.base-url:https://monitorai.ba.cnr.it/conductor-server}",
+        configuration = FeignSecurityAuthForwardConfig.class
 )
 public interface ConductorClient {
 

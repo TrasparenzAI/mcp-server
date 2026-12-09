@@ -17,57 +17,34 @@
 package it.cnr.anac.transparency.mcp_server.config;
 
 import feign.RequestInterceptor;
-import feign.RequestTemplate;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.core.AbstractOAuth2Token;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.security.oauth2.server.resource.authentication.AbstractOAuth2TokenAuthenticationToken;
+import org.springframework.util.StringUtils;
 
 /**
- * Feign RequestInterceptor that forwards the inbound Bearer token (if present)
- * from Spring Security's SecurityContext to all outbound Feign requests.
+ * Configurazione Feign che inoltra il token Bearer della richiesta in ingresso, già validato dal
+ * resource server ({@link SecurityConfig}), alle chiamate verso i servizi a valle.
+ *
+ * <p>Non è una {@code @Configuration} applicativa: un {@link RequestInterceptor} nel contesto
+ * principale verrebbe applicato a tutti i client Feign. Va indicata esplicitamente con
+ * {@code @FeignClient(configuration = FeignSecurityAuthForwardConfig.class)} solo sui client dei
+ * servizi che usano il token; il crawler, che non lo richiede ed è raggiunto in HTTP, non la usa.
  */
-@Configuration
 public class FeignSecurityAuthForwardConfig {
 
     @Bean
     public RequestInterceptor securityContextAuthForwardingInterceptor() {
-        return new RequestInterceptor() {
-            @Override
-            public void apply(RequestTemplate template) {
-                Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-                if (authentication != null) {
-                    // Support both JwtAuthenticationToken and BearerTokenAuthentication
-                    if (authentication instanceof JwtAuthenticationToken jwtAuth) {
-                        Jwt jwt = jwtAuth.getToken();
-                        if (jwt != null && jwt.getTokenValue() != null && !jwt.getTokenValue().isEmpty()) {
-                            template.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt.getTokenValue());
-                            return;
-                        }
-                    } else if (authentication instanceof BearerTokenAuthentication bearerAuth) {
-                        AbstractOAuth2Token tokenObj = bearerAuth.getToken();
-                        if (tokenObj != null && tokenObj.getTokenValue() != null && !tokenObj.getTokenValue().isEmpty()) {
-                            template.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenObj.getTokenValue());
-                            return;
-                        }
-                    }
-                }
-
-                // Fallback: if SecurityContext is not populated, try the raw HTTP request header
-                var attrs = RequestContextHolder.getRequestAttributes();
-                if (attrs instanceof ServletRequestAttributes sra) {
-                    String auth = sra.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
-                    if (auth != null && !auth.isEmpty()) {
-                        template.header(HttpHeaders.AUTHORIZATION, auth);
-                    }
-                }
+        return template -> {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            // JwtAuthenticationToken e BearerTokenAuthentication: solo token validati dal resource server,
+            // che li marca come autenticati
+            if (authentication instanceof AbstractOAuth2TokenAuthenticationToken<?> tokenAuthentication
+                    && tokenAuthentication.isAuthenticated()
+                    && StringUtils.hasText(tokenAuthentication.getToken().getTokenValue())) {
+                template.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAuthentication.getToken().getTokenValue());
             }
         };
     }
