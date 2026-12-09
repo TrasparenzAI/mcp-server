@@ -25,7 +25,7 @@ Prepara la frase `<BERSAGLIO>` da mettere all'inizio delle istruzioni per Codex:
   `git diff <sha>^1 <sha>`)." (non `git show`: per un merge senza conflitti non mostra nulla;
   per il primo commit del repository, che non ha genitori, usa `git diff-tree -p --root <sha>`)
 - modifiche non committate: "Rivedi le modifiche non committate, staged, unstaged e i file
-  non tracciati (usa `git status`, `git diff --cached` per ciò che verrebbe committato,
+  non tracciati (usa `git status --porcelain --untracked-files=all`, `git diff --cached` per ciò che verrebbe committato,
   `git diff` per la copia di lavoro, e leggi i file nuovi)."
 
 Non usare le opzioni `--base`, `--commit` e `--uncommitted` di `codex review`: non si possono
@@ -118,7 +118,8 @@ leggili dal file di output del comando in background indicato quando lo hai lanc
 variabili non sopravvivono tra due comandi Bash.
 
 Se il comando `timeout` non esiste (exit 127, ad esempio su macOS senza coreutils), rilancia
-senza `timeout 900`.
+solo il comando `codex review` senza `timeout 900`, riusando la stessa `<DIR>` e il suo
+`prompt.txt`.
 
 Alla fine leggi le conclusioni di Codex, che seguono l'ultima riga `codex` dell'output (prima ci
 sono i comandi e i file esplorati):

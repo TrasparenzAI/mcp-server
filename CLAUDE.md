@@ -8,7 +8,8 @@ rispetto al branch di destinazione della PR (di solito `main`).
 
 - Correggi le segnalazioni CONFERMATE prima di aprire la PR; per le PLAUSIBILI decidi con
   l'utente se intervenire.
-- Se il risultato inizia con "Review NON eseguita", la review non c'è stata: non aprire la PR,
+- Se il risultato inizia con "Review NON eseguita", oppure se il subagent è stato interrotto o
+  non ha restituito un risultato completo, la review non c'è stata: non aprire la PR,
   risolvi il motivo (ad esempio la base mancante) o chiedi all'utente.
 - Dopo aver corretto, committa le correzioni ed esegui di nuovo `codex-avversario` in modalità
   verifica: passagli lo sha del commit su cui era stata fatta la review precedente e l'elenco
