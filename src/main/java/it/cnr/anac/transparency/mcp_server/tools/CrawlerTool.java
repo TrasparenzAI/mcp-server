@@ -22,8 +22,8 @@ import it.cnr.anac.transparency.mcp_server.dto.CrawlerResponse;
 import it.cnr.anac.transparency.mcp_server.dto.CrawlingMode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springaicommunity.mcp.annotation.McpTool;
-import org.springaicommunity.mcp.annotation.McpToolParam;
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;

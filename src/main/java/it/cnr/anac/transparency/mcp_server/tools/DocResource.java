@@ -16,7 +16,7 @@
  */
 package it.cnr.anac.transparency.mcp_server.tools;
 
-import org.springaicommunity.mcp.annotation.McpResource;
+import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
