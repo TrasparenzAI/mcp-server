@@ -35,8 +35,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifica l'endpoint MCP avviato su una porta casuale: autenticazione con token JWT e discovery
- * OAuth, protezione dal DNS rebinding sull'header Origin, schema degli input dei tool e
- * serializzazione JSON degli endpoint REST.
+ * OAuth, protezione dal DNS rebinding sull'header Origin, CORS di health e info, schema degli
+ * input dei tool e serializzazione JSON degli endpoint REST.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -45,6 +45,9 @@ import tools.jackson.databind.json.JsonMapper;
 class McpEndpointIntegrationTest {
 
     private static final String ISSUER = "https://dica33.ba.cnr.it/keycloak/realms/trasparenzai";
+
+    /** Origine della UI di TrasparenzAI, ammessa per CORS sugli endpoint Actuator. */
+    private static final String UI_ORIGIN = "https://www.trasparenzai.it";
 
     private static final String INITIALIZE = """
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
@@ -87,6 +90,44 @@ class McpEndpointIntegrationTest {
     void healthEInfoPubblici() throws Exception {
         assertThat(get("/actuator/health", null).statusCode()).isEqualTo(200);
         assertThat(get("/actuator/info", null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void corsSuInfoEHealthPerLaUi() throws Exception {
+        for (String path : List.of("/actuator/info", "/actuator/health")) {
+            HttpResponse<String> response = get(path, null, UI_ORIGIN);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).hasValue(UI_ORIGIN);
+        }
+    }
+
+    @Test
+    void preflightCorsSuInfoAmmessoPerLaUi() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/info"))
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .header("Origin", UI_ORIGIN)
+                .header("Access-Control-Request-Method", "GET")
+                .build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).hasValue(UI_ORIGIN);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(methods ->
+                assertThat(methods).contains("GET"));
+    }
+
+    @Test
+    void corsSuInfoRifiutatoPerOriginNonAmmessa() throws Exception {
+        HttpResponse<String> response = get("/actuator/info", null, "https://attaccante.example.com");
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    @Test
+    void corsDiActuatorNonApreMcpAllaUi() throws Exception {
+        HttpResponse<String> response = post(INITIALIZE, UI_ORIGIN, null);
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+        assertThat(response.body()).doesNotContain("serverInfo");
     }
 
     @Test
@@ -172,7 +213,14 @@ class McpEndpointIntegrationTest {
     }
 
     private HttpResponse<String> get(String path, String token) throws Exception {
+        return get(path, token, null);
+    }
+
+    private HttpResponse<String> get(String path, String token, String origin) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+        if (origin != null) {
+            request.header("Origin", origin);
+        }
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
         }
