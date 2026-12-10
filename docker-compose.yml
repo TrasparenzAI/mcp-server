@@ -16,6 +16,8 @@ services:
     # Protezione DNS rebinding sull'endpoint MCP: origini browser e host ammessi (separati da virgola)
     #- mcp.security.allowed-origins=https://app.example.it
     #- mcp.security.allowed-hosts=mcp.example.it
+    # CORS sugli endpoint Actuator (health e info) per la UI: origini ammesse (separate da virgola)
+    #- management.endpoints.web.cors.allowed-origins=https://www.trasparenzai.it,https://trasparenzai.it,https://trasparenzai.anticorruzione.it
     # Base URL del servizio Public Sites (override con env/profili se necessario)
     #- public-sites.base-url=https://dica33.ba.cnr.it/public-sites-service
     #- public-sites.company-search-max-results=100
@@ -34,6 +36,7 @@ services:
     #  - "traefik.http.routers.mcp-server.tls.certresolver=myresolver"
     # Nessun middleware CORS: i client MCP lato server non ne hanno bisogno e l'applicazione
     # rifiuta le richieste con header Origin non elencato in mcp.security.allowed-origins.
+    # Il CORS di health e info è gestito dall'applicazione (management.endpoints.web.cors.*).
     #networks:
     #  - traefik_default
 
